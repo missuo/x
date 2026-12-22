@@ -2,8 +2,13 @@ package http3
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/go-gost/core/listener"
@@ -66,9 +71,14 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 		return
 	}
 
+	tlsConfig := l.options.TLSConfig
+	if l.md.strictSNI {
+		tlsConfig = withStrictSNI(tlsConfig)
+	}
+
 	l.server = &http3.Server{
 		Addr:      l.options.Addr,
-		TLSConfig: l.options.TLSConfig,
+		TLSConfig: tlsConfig,
 		QUICConfig: &quic.Config{
 			KeepAlivePeriod:      l.md.keepAlivePeriod,
 			HandshakeIdleTimeout: l.md.handshakeTimeout,
@@ -118,6 +128,56 @@ func (l *http3Listener) useCongestionControl(c *quic.Conn) {
 	case ccBBR:
 		congestion.UseBBR(c, bbr.Profile(l.md.ccBBRProfile))
 	}
+}
+
+// withStrictSNI returns a cloned tls.Config that rejects handshakes whose SNI
+// is empty or does not match any loaded certificate's DNS/IP SANs.
+func withStrictSNI(base *tls.Config) *tls.Config {
+	if base == nil {
+		return nil
+	}
+	cfg := base.Clone()
+	origGetCert := cfg.GetCertificate
+	certs := make([]tls.Certificate, len(cfg.Certificates))
+	for i, c := range cfg.Certificates {
+		if c.Leaf == nil && len(c.Certificate) > 0 {
+			c.Leaf, _ = x509.ParseCertificate(c.Certificate[0])
+		}
+		certs[i] = c
+	}
+	// Clear Certificates so crypto/tls always invokes GetCertificate even when
+	// ClientHelloInfo.ServerName is empty (e.g. direct IP probes).
+	cfg.Certificates = nil
+	cfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		sni := strings.TrimSpace(hello.ServerName)
+		if sni == "" {
+			return nil, errors.New("tls: missing server name")
+		}
+		if origGetCert != nil {
+			cert, err := origGetCert(hello)
+			if err != nil {
+				return nil, err
+			}
+			if cert == nil {
+				return nil, fmt.Errorf("tls: no certificate for %q", sni)
+			}
+			leaf := cert.Leaf
+			if leaf == nil && len(cert.Certificate) > 0 {
+				leaf, _ = x509.ParseCertificate(cert.Certificate[0])
+			}
+			if leaf == nil || leaf.VerifyHostname(sni) != nil {
+				return nil, fmt.Errorf("tls: unrecognized server name %q", sni)
+			}
+			return cert, nil
+		}
+		for i := range certs {
+			if certs[i].Leaf != nil && certs[i].Leaf.VerifyHostname(sni) == nil {
+				return &certs[i], nil
+			}
+		}
+		return nil, fmt.Errorf("tls: unrecognized server name %q", sni)
+	}
+	return cfg
 }
 
 func (l *http3Listener) Accept() (conn net.Conn, err error) {

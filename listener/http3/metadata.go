@@ -33,6 +33,10 @@ type metadata struct {
 	ccBBRProfile              string
 	ccUp                      uint64 // brutal send rate, bytes per second
 	ccDisableLossCompensation bool
+
+	// strictSNI rejects TLS handshakes whose SNI is missing or does not match
+	// any loaded certificate's SANs/hostname, matching Caddy's TCP behavior.
+	strictSNI bool
 }
 
 func (l *http3Listener) parseMetadata(md mdata.Metadata) (err error) {
@@ -65,6 +69,7 @@ func (l *http3Listener) parseMetadata(md mdata.Metadata) (err error) {
 	} else {
 		l.md.enableDatagrams = true
 	}
+	l.md.strictSNI = mdutil.GetBool(md, "strictSNI")
 
 	switch cc := strings.ToLower(mdutil.GetString(md, "cc", "congestion")); cc {
 	case "", "reno", "cubic":
