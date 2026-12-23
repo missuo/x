@@ -23,6 +23,7 @@ func newSite(t *testing.T) *httptest.Server {
 	t.Helper()
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Server", "Caddy")
+		w.Header().Set("Alt-Svc", `h3=":443"; ma=2592000`)
 		w.Header().Set("X-Seen-Host", r.Host)
 		w.Header().Set("X-Seen-Auth", r.Header.Get("Proxy-Authorization"))
 		w.Header().Set("X-Seen-Method", r.Method)
@@ -129,5 +130,22 @@ func TestConnectTCPResolveFailureIsNot200(t *testing.T) {
 	}
 	if rec.Code != http.StatusBadGateway {
 		t.Errorf("status %d, want %d", rec.Code, http.StatusBadGateway)
+	}
+}
+
+func TestMasqueradeStripsAltSvc(t *testing.T) {
+	masq, err := newMasquerade(newSite(t).URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodConnect} {
+		rec := httptest.NewRecorder()
+		masq.ServeHTTP(rec, httptest.NewRequest(method, "https://beta.tokens.ci/x", nil))
+		if rec.Code != http.StatusOK || rec.Header().Get("Server") != "Caddy" {
+			t.Fatalf("%s: got %d %v", method, rec.Code, rec.Header())
+		}
+		if got := rec.Header().Get("Alt-Svc"); got != "" {
+			t.Errorf("%s: Alt-Svc %q, want none", method, got)
+		}
 	}
 }

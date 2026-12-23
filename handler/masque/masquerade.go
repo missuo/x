@@ -67,6 +67,10 @@ func newMasquerade(rawURL string, insecure bool) (*masquerade, error) {
 			ResponseHeaderTimeout: 30 * time.Second,
 			TLSClientConfig:       m.tls,
 		},
+		ModifyResponse: func(res *http.Response) error {
+			stripAltSvc(res.Header)
+			return nil
+		},
 		FlushInterval: -1,
 		ErrorLog:      log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -79,6 +83,12 @@ func newMasquerade(rawURL string, insecure bool) (*masquerade, error) {
 func stripProxyHeaders(h http.Header) {
 	h.Del("Proxy-Authorization")
 	h.Del("Capsule-Protocol")
+}
+
+// stripAltSvc drops the site's offer to switch to HTTP/3. The site makes it over
+// TCP, but a web server serving HTTP/3 itself does not repeat it there.
+func stripAltSvc(h http.Header) {
+	h.Del("Alt-Svc")
 }
 
 func (m *masquerade) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +114,7 @@ func (m *masquerade) serveConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer res.Body.Close()
 
+	stripAltSvc(res.Header)
 	for k, vs := range res.Header {
 		w.Header()[k] = vs
 	}
