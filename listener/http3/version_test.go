@@ -3,6 +3,7 @@ package http3
 import (
 	"context"
 	"crypto/tls"
+	"net"
 	"testing"
 	"time"
 
@@ -14,9 +15,17 @@ import (
 )
 
 func TestListenerQUICVersions(t *testing.T) {
+	// Init does not report the port it got for ":0", so find a free one first.
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := pc.LocalAddr().String()
+	pc.Close()
+
 	cert := selfSignedCert(t, "example.com")
 	ln := NewListener(
-		listener.AddrOption("127.0.0.1:28444"),
+		listener.AddrOption(addr),
 		listener.LoggerOption(xlogger.Nop()),
 		listener.TLSConfigOption(&tls.Config{Certificates: []tls.Certificate{cert}}),
 	).(*http3Listener)
@@ -27,7 +36,7 @@ func TestListenerQUICVersions(t *testing.T) {
 
 	for _, v := range []quic.Version{quic.Version1, quic.Version2} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		c, err := quic.DialAddr(ctx, "127.0.0.1:28444", &tls.Config{
+		c, err := quic.DialAddr(ctx, addr, &tls.Config{
 			InsecureSkipVerify: true,
 			NextProtos:         []string{http3.NextProtoH3},
 		}, &quic.Config{Versions: []quic.Version{v}})
