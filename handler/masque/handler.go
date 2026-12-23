@@ -400,6 +400,7 @@ func (h *masqueHandler) handleConnectUDP(ctx context.Context, w http.ResponseWri
 		c, err := h.options.Router.Dial(ictx.ContextWithRecorderObject(ictx.ContextWithBuffer(ctx, &buf), ro), "udp", targetAddr)
 		ro.Route = buf.String()
 		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			log.Error("masque: failed to dial through router: ", err)
 			return err
 		}
@@ -422,6 +423,7 @@ func (h *masqueHandler) handleConnectUDP(ctx context.Context, w http.ResponseWri
 		// Direct connection - create local UDP socket
 		directConn, err := net.ListenPacket("udp", "")
 		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
 			log.Error("masque: failed to create UDP socket: ", err)
 			return err
 		}
@@ -556,6 +558,9 @@ func (h *masqueHandler) handleConnectTCP(ctx context.Context, w http.ResponseWri
 	// Resolve target address for StreamConn
 	raddr, err := net.ResolveTCPAddr("tcp", targetAddr)
 	if err != nil {
+		// Returning without a status would send an implicit 200, which tells
+		// the client that the tunnel is up.
+		w.WriteHeader(http.StatusBadGateway)
 		log.Error("masque: failed to resolve target address: ", err)
 		return err
 	}

@@ -10,6 +10,7 @@ import (
 	"github.com/go-gost/core/auth"
 	"github.com/go-gost/core/handler"
 	xlogger "github.com/go-gost/x/logger"
+	xrecorder "github.com/go-gost/x/recorder"
 )
 
 type staticAuther struct{ user, pass string }
@@ -112,5 +113,21 @@ func TestFailedAuthMasqueradesInsteadOf407(t *testing.T) {
 	req.Header.Set("Proxy-Authorization", "Basic dTpw") // u:p
 	if _, ok := h.authenticate(context.Background(), httptest.NewRecorder(), req, xlogger.Nop()); !ok {
 		t.Fatal("right password rejected")
+	}
+}
+
+func TestConnectTCPResolveFailureIsNot200(t *testing.T) {
+	h := NewHandler().(*masqueHandler)
+	req := httptest.NewRequest(http.MethodConnect, "https://proxy.example/", nil)
+	// An out-of-range port fails to resolve without depending on the DNS.
+	req.Host = "127.0.0.1:99999"
+	rec := httptest.NewRecorder()
+
+	err := h.handleConnectTCP(context.Background(), rec, req, nil, &xrecorder.HandlerRecorderObject{}, xlogger.Nop(), nil)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status %d, want %d", rec.Code, http.StatusBadGateway)
 	}
 }
