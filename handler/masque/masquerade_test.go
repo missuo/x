@@ -149,3 +149,36 @@ func TestMasqueradeStripsAltSvc(t *testing.T) {
 		}
 	}
 }
+
+// A flush sends the header before the HTTP/3 server can add the Content-Length
+// of an empty response, and splits a small body over several DATA frames.
+func TestMasqueradeDoesNotFlushSizedResponses(t *testing.T) {
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/304" {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Content-Length", "10")
+		io.WriteString(w, "first")
+		w.(http.Flusher).Flush()
+		io.WriteString(w, "later")
+	}))
+	defer site.Close()
+	m, err := newMasquerade(site.URL, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for path, status := range map[string]int{"/": http.StatusOK, "/304": http.StatusNotModified} {
+		for range 100 {
+			rec := httptest.NewRecorder()
+			m.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "https://site.example"+path, nil))
+			if rec.Code != status {
+				t.Fatalf("%s: status %d, want %d", path, rec.Code, status)
+			}
+			if rec.Flushed {
+				t.Fatalf("%s: response was flushed", path)
+			}
+		}
+	}
+}

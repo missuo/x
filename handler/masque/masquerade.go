@@ -71,8 +71,11 @@ func newMasquerade(rawURL string, insecure bool) (*masquerade, error) {
 			stripAltSvc(res.Header)
 			return nil
 		},
-		FlushInterval: -1,
-		ErrorLog:      log.New(io.Discard, "", 0),
+		// No FlushInterval: it would send the header of every response at once,
+		// before the HTTP/3 server can see that the response is short, add its
+		// Content-Length and send it as one DATA frame. Streamed responses are
+		// flushed regardless.
+		ErrorLog: log.New(io.Discard, "", 0),
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			w.WriteHeader(http.StatusBadGateway)
 		},
