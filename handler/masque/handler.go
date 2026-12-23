@@ -62,6 +62,7 @@ import (
 	xnet "github.com/go-gost/x/internal/net"
 	"github.com/go-gost/x/internal/net/udp"
 	masque_util "github.com/go-gost/x/internal/util/masque"
+	"github.com/go-gost/x/internal/util/quic/congestion"
 	stats_util "github.com/go-gost/x/internal/util/stats"
 	rate_limiter "github.com/go-gost/x/limiter/rate"
 	cache_limiter "github.com/go-gost/x/limiter/traffic/cache"
@@ -332,6 +333,7 @@ func (h *masqueHandler) handleConnectUDP(ctx context.Context, w http.ResponseWri
 	if !ok {
 		return errors.New("authentication failed")
 	}
+	congestion.UseDeferred(r.Context())
 
 	if clientID != "" {
 		log = log.WithFields(map[string]any{"clientID": clientID})
@@ -521,6 +523,7 @@ func (h *masqueHandler) handleConnectTCP(ctx context.Context, w http.ResponseWri
 	if !ok {
 		return errors.New("authentication failed")
 	}
+	congestion.UseDeferred(r.Context())
 
 	if clientID != "" {
 		log = log.WithFields(map[string]any{"clientID": clientID})

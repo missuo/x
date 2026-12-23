@@ -34,6 +34,14 @@ const (
 	initialConnReceiveWindow   = 768 << 10
 )
 
+// maxHeaderBytes is Caddy's limit for request headers. It is announced in the
+// HTTP/3 SETTINGS and applies to the header only, not to tunneled data.
+const maxHeaderBytes = 16 << 10
+
+// curvePreferences are the key exchanges Caddy accepts. Go's default also has
+// P-384 and P-521.
+var curvePreferences = []tls.CurveID{tls.X25519MLKEM768, tls.X25519, tls.CurveP256}
+
 func init() {
 	registry.ListenerRegistry().Register("http3", NewListener)
 }
@@ -83,6 +91,10 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 	if l.md.strictSNI {
 		tlsConfig = withStrictSNI(tlsConfig)
 	}
+	if tlsConfig != nil && tlsConfig.CurvePreferences == nil {
+		tlsConfig = tlsConfig.Clone()
+		tlsConfig.CurvePreferences = curvePreferences
+	}
 
 	l.server = &http3.Server{
 		Addr:      l.options.Addr,
@@ -101,12 +113,18 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 			Allow0RTT:                      true,
 			EnableDatagrams:                l.md.enableDatagrams,
 		},
+		MaxHeaderBytes:  maxHeaderBytes,
 		EnableDatagrams: l.md.enableDatagrams,
 		Handler:         http.HandlerFunc(l.handleFunc),
 	}
 	if l.md.cc != "" {
 		l.logger.Infof("congestion control: %s", l.md.cc)
 		l.server.ConnContext = func(ctx context.Context, c *quic.Conn) context.Context {
+			if l.md.ccAfterAuth {
+				return congestion.ContextWithDeferred(ctx, func() {
+					l.useCongestionControl(c)
+				})
+			}
 			l.useCongestionControl(c)
 			return ctx
 		}
@@ -133,6 +151,7 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 // connection, the way Hysteria does after authentication. It governs this
 // side's sending, i.e. the server to client (download) direction.
 func (l *http3Listener) useCongestionControl(c *quic.Conn) {
+	l.logger.Debugf("congestion control of %s: %s", c.RemoteAddr(), l.md.cc)
 	switch l.md.cc {
 	case ccBrutal:
 		congestion.UseBrutal(c, l.md.ccUp, l.md.ccDisableLossCompensation)

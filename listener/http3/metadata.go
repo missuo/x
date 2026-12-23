@@ -33,6 +33,10 @@ type metadata struct {
 	ccBBRProfile              string
 	ccUp                      uint64 // brutal send rate, bytes per second
 	ccDisableLossCompensation bool
+	// ccAfterAuth keeps the quic-go default until the handler has authenticated
+	// a request, so that others cannot tell the server by how it sends. Only
+	// the masque handler supports this; with others cc would never be used.
+	ccAfterAuth bool
 
 	// strictSNI rejects TLS handshakes whose SNI is missing or does not match
 	// any loaded certificate's SANs/hostname, matching Caddy's TCP behavior.
@@ -71,6 +75,7 @@ func (l *http3Listener) parseMetadata(md mdata.Metadata) (err error) {
 	}
 	l.md.strictSNI = mdutil.GetBool(md, "strictSNI")
 
+	l.md.ccAfterAuth = mdutil.GetBool(md, "cc.afterAuth")
 	switch cc := strings.ToLower(mdutil.GetString(md, "cc", "congestion")); cc {
 	case "", "reno", "cubic":
 	case ccBBR:
