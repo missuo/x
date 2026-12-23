@@ -34,6 +34,10 @@ const (
 	initialConnReceiveWindow   = 768 << 10
 )
 
+// initialPacketSize is Caddy's, and the size of the first packet on the wire.
+// Path MTU discovery raises it from there.
+const initialPacketSize = 1200
+
 // maxHeaderBytes is Caddy's limit for request headers. It is announced in the
 // HTTP/3 SETTINGS and applies to the header only, not to tunneled data.
 const maxHeaderBytes = 16 << 10
@@ -107,6 +111,7 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 				quic.Version1,
 				quic.Version2,
 			},
+			InitialPacketSize:              initialPacketSize,
 			InitialStreamReceiveWindow:     initialStreamReceiveWindow,
 			InitialConnectionReceiveWindow: initialConnReceiveWindow,
 			MaxIncomingStreams:             int64(l.md.maxStreams),
