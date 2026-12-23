@@ -121,13 +121,16 @@ func (ver Version) String() string {
 }
 
 // LoadDefaultConfig loads the certificate from cert & key files and optional CA file.
+// The certificate is reloaded when the files change.
 func LoadDefaultConfig(certFile, keyFile, caFile string) (*tls.Config, error) {
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	certs, err := newCertReloader(certFile, keyFile)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg := &tls.Config{Certificates: []tls.Certificate{cert}}
+	// Certificates stays empty: if set, crypto/tls would serve it, and not the
+	// reloaded certificate, to clients that send no SNI.
+	cfg := &tls.Config{GetCertificate: certs.GetCertificate}
 
 	pool, err := loadCA(caFile)
 	if err != nil {
@@ -142,17 +145,19 @@ func LoadDefaultConfig(certFile, keyFile, caFile string) (*tls.Config, error) {
 }
 
 // LoadServerConfig loads the certificate from cert & key files and client CA file.
+// The certificate is reloaded when the files change.
 func LoadServerConfig(config *config.TLSConfig) (*tls.Config, error) {
 	if config.CertFile == "" && config.KeyFile == "" {
 		return nil, nil
 	}
 
-	cert, err := tls.LoadX509KeyPair(config.CertFile, config.KeyFile)
+	certs, err := newCertReloader(config.CertFile, config.KeyFile)
 	if err != nil {
 		return nil, err
 	}
 
-	cfg := &tls.Config{Certificates: []tls.Certificate{cert}}
+	// See LoadDefaultConfig for why Certificates stays empty.
+	cfg := &tls.Config{GetCertificate: certs.GetCertificate}
 
 	pool, err := loadCA(config.CAFile)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 
 	mdata "github.com/go-gost/core/metadata"
 	ssh_util "github.com/go-gost/x/internal/util/ssh"
+	tls_util "github.com/go-gost/x/internal/util/tls"
 	mdutil "github.com/go-gost/x/metadata/util"
 	"github.com/mitchellh/go-homedir"
 	"golang.org/x/crypto/ssh"
@@ -56,7 +57,11 @@ func (l *sshListener) parseMetadata(md mdata.Metadata) (err error) {
 		}
 	}
 	if l.md.signer == nil {
-		signer, err := ssh.NewSignerFromKey(l.options.TLSConfig.Certificates[0].PrivateKey)
+		cert, err := tls_util.ServerCertificate(l.options.TLSConfig)
+		if err != nil {
+			return err
+		}
+		signer, err := ssh.NewSignerFromKey(cert.PrivateKey)
 		if err != nil {
 			return err
 		}

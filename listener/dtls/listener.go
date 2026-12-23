@@ -61,8 +61,14 @@ func (l *dtlsListener) Init(md md.Metadata) (err error) {
 	if tlsCfg == nil {
 		tlsCfg = &tls.Config{}
 	}
+	certOpt := dtls.ServerOption(dtls.WithCertificates(tlsCfg.Certificates...))
+	if getCert := tlsCfg.GetCertificate; getCert != nil && len(tlsCfg.Certificates) == 0 {
+		certOpt = dtls.WithGetCertificate(func(hello *dtls.ClientHelloInfo) (*tls.Certificate, error) {
+			return getCert(&tls.ClientHelloInfo{ServerName: hello.ServerName})
+		})
+	}
 	ln, err := dtls.ListenWithOptions(network, laddr,
-		dtls.WithCertificates(tlsCfg.Certificates...),
+		certOpt,
 		dtls.WithExtendedMasterSecret(dtls.RequireExtendedMasterSecret),
 		dtls.WithClientCAs(tlsCfg.ClientCAs),
 		dtls.WithClientAuth(dtls.ClientAuthType(tlsCfg.ClientAuth)),
