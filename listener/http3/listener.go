@@ -26,6 +26,14 @@ import (
 	"github.com/quic-go/quic-go/http3"
 )
 
+// Initial flow control windows of upstream quic-go, and so of Caddy. They are
+// sent in the handshake, where the larger defaults of apernet/quic-go would
+// tell this server apart. The windows still grow to the same maximum.
+const (
+	initialStreamReceiveWindow = 512 << 10
+	initialConnReceiveWindow   = 768 << 10
+)
+
 func init() {
 	registry.ListenerRegistry().Register("http3", NewListener)
 }
@@ -85,10 +93,13 @@ func (l *http3Listener) Init(md md.Metadata) (err error) {
 			MaxIdleTimeout:       l.md.maxIdleTimeout,
 			Versions: []quic.Version{
 				quic.Version1,
+				quic.Version2,
 			},
-			MaxIncomingStreams: int64(l.md.maxStreams),
-			Allow0RTT:          true,
-			EnableDatagrams:    l.md.enableDatagrams,
+			InitialStreamReceiveWindow:     initialStreamReceiveWindow,
+			InitialConnectionReceiveWindow: initialConnReceiveWindow,
+			MaxIncomingStreams:             int64(l.md.maxStreams),
+			Allow0RTT:                      true,
+			EnableDatagrams:                l.md.enableDatagrams,
 		},
 		EnableDatagrams: l.md.enableDatagrams,
 		Handler:         http.HandlerFunc(l.handleFunc),
